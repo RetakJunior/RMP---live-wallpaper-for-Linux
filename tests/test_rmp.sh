@@ -92,12 +92,20 @@ else
     PASS=$((PASS + 1))
 fi
 
-# 7. GUI Python syntax & structure check
+# 7. GUI Python syntax & GI import check (catches Gtk/Gdk version mismatches)
 if python3 -m py_compile gui/rmp-gui; then
     echo "  [PASS] rmp-gui syntax valid"
     PASS=$((PASS + 1))
 else
     echo "  [FAIL] rmp-gui syntax error"
+    FAIL=$((FAIL + 1))
+fi
+
+if python3 -c "import warnings, importlib.util, importlib.machinery; warnings.simplefilter('error', UserWarning); l=importlib.machinery.SourceFileLoader('rmp_gui','gui/rmp-gui'); s=importlib.util.spec_from_loader('rmp_gui', l); m=importlib.util.module_from_spec(s); l.exec_module(m); assert hasattr(m, 'RmpGui'); assert m.Gtk.get_major_version() == 3 and m.Gdk.MAJOR_VERSION == 3"; then
+    echo "  [PASS] rmp-gui GI imports clean (Gtk 3 & Gdk 3, no PyGIWarning)"
+    PASS=$((PASS + 1))
+else
+    echo "  [FAIL] rmp-gui GI import failed"
     FAIL=$((FAIL + 1))
 fi
 
