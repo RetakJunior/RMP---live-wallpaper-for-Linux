@@ -1,0 +1,778 @@
+#!/usr/bin/env python3
+"""
+RMP Live Wallpaper — Ultra-lightweight GTK3 Control Panel
+Compatible with Linux Mint (Cinnamon), Ubuntu, Debian, and Arch Linux.
+"""
+
+import configparser
+import os
+import shutil
+import subprocess
+import sys
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+except Exception as exc:
+    sys.stderr.write(
+        "RMP GUI requires GTK3 Python bindings.\n"
+        "  Linux Mint / Ubuntu: sudo apt install python3-gi gir1.2-gtk-3.0\n"
+        "  Arch Linux:          sudo pacman -S python-gobject gtk3\n"
+        f"Details: {exc}\n"
+    )
+    sys.exit(1)
+
+VERSION = "1.0"
+VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".ts", ".wmv", ".gif", ".png", ".jpg", ".jpeg", ".webp")
+
+STRINGS = {
+    "en": {
+        "title": "RMP Live Wallpaper",
+        "subtitle": "Ultra-lightweight 4K / 8K Hardware-Accelerated Engine",
+        "status_running": "Active",
+        "status_paused": "Paused",
+        "status_stopped": "Stopped",
+        "tab_wallpaper": "Wallpaper",
+        "tab_performance": "Performance",
+        "tab_monitors": "Monitors",
+        "sec_source": "Video / Image Source",
+        "choose_file": "Choose Video...",
+        "drop_hint": "Drag & drop a 4K/8K video or image here",
+        "no_file": "No video selected",
+        "sec_display": "Display & Scaling",
+        "mode_label": "Multi-Monitor Mode",
+        "mode_per": "Per-Monitor (Independent)",
+        "mode_clone": "Clone (Mirror All)",
+        "mode_span": "Span (Single Wide Canvas)",
+        "scale_label": "Scaling Mode",
+        "scale_fill": "Fill (Crop, No Black Bars)",
+        "scale_fit": "Fit (Lossless Full Frame)",
+        "scale_stretch": "Stretch (Exact Bounds)",
+        "scale_center": "Center (1:1 Original Pixels)",
+        "layer_label": "Desktop Layer",
+        "layer_auto": "Auto (Recommended for Mint)",
+        "layer_above": "Above Desktop (Nemo/Caja/XFCE)",
+        "layer_desktop": "Desktop Window",
+        "layer_below": "Below Windows",
+        "layer_root": "Root Window",
+        "sec_perf": "Decoding & Quality",
+        "preset_label": "Performance Preset",
+        "preset_lossless": "Lossless 8K (Max Fidelity)",
+        "preset_balanced": "Balanced (Sharp, ~0% CPU)",
+        "preset_eco": "Eco (Ultra-Low Power)",
+        "hwdec_label": "Hardware Decode",
+        "vo_label": "Video Output",
+        "fps_label": "FPS Limit (0 = Native)",
+        "sec_smart": "Smart Auto-Pause (0% Game Impact)",
+        "pause_fs": "Pause when a fullscreen app/game is active",
+        "pause_max": "Pause when a window is maximized",
+        "pause_batt": "Pause automatically on battery",
+        "pause_all": "Pause all monitors on fullscreen",
+        "sec_audio": "Audio",
+        "mute": "Mute (Disables audio engine completely)",
+        "volume": "Volume",
+        "sec_system": "System",
+        "autostart": "Start RMP automatically at login",
+        "lang_label": "Language",
+        "btn_start": "Start",
+        "btn_stop": "Stop",
+        "btn_apply": "Apply Live",
+        "btn_pause": "Pause",
+        "btn_resume": "Resume",
+        "btn_check": "System Check",
+        "mon_assign": "Assign Video",
+        "mon_clear": "Use Default",
+        "mon_empty": "No X11 monitors detected (Wayland or headless session).",
+        "mon_primary": "Primary",
+        "tray_show": "Open RMP Settings",
+        "tray_toggle": "Pause / Resume",
+        "tray_quit": "Stop Daemon & Exit",
+    },
+    "tr": {
+        "title": "RMP Canlı Duvar Kağıdı",
+        "subtitle": "Sıfıra Yakın Kaynaklı 4K / 8K Donanım Hızlandırmalı Motor",
+        "status_running": "Çalışıyor",
+        "status_paused": "Duraklatıldı",
+        "status_stopped": "Kapalı",
+        "tab_wallpaper": "Duvar Kağıdı",
+        "tab_performance": "Performans",
+        "tab_monitors": "Monitörler",
+        "sec_source": "Video / Görsel Kaynağı",
+        "choose_file": "Video Seç...",
+        "drop_hint": "4K/8K video veya görseli buraya sürükleyip bırakın",
+        "no_file": "Video seçilmedi",
+        "sec_display": "Görünüm ve Ölçeklendirme",
+        "mode_label": "Çoklu Monitör Modu",
+        "mode_per": "Monitör Başına (Bağımsız)",
+        "mode_clone": "Klon (Tümüne Aynı)",
+        "mode_span": "Yay (Tek Geniş Tuval)",
+        "scale_label": "Ölçeklendirme",
+        "scale_fill": "Doldur (Kırp, Siyah Şerit Yok)",
+        "scale_fit": "Sığdır (Kayıpsız Tam Kare)",
+        "scale_stretch": "Gerdir (Tam Sınırlar)",
+        "scale_center": "Ortala (1:1 Orijinal Piksel)",
+        "layer_label": "Masaüstü Katmanı",
+        "layer_auto": "Otomatik (Mint için Önerilen)",
+        "layer_above": "Masaüstü Üstü (Nemo/Caja/XFCE)",
+        "layer_desktop": "Masaüstü Penceresi",
+        "layer_below": "Pencerelerin Altında",
+        "layer_root": "Kök Pencere (Root)",
+        "sec_perf": "Çözümleme ve Kalite",
+        "preset_label": "Performans Profili",
+        "preset_lossless": "Kayıpsız 8K (Maks. Kalite)",
+        "preset_balanced": "Dengeli (Keskin, ~%0 CPU)",
+        "preset_eco": "Eko (Ultra Düşük Güç)",
+        "hwdec_label": "Donanım Hızlandırma",
+        "vo_label": "Video Çıkışı",
+        "fps_label": "FPS Limiti (0 = Doğal)",
+        "sec_smart": "Akıllı Duraklatma (Oyunda %0 Kayıp)",
+        "pause_fs": "Tam ekran oyun/uygulama varken duraklat",
+        "pause_max": "Büyütülmüş pencere varken duraklat",
+        "pause_batt": "Pilde otomatik duraklat",
+        "pause_all": "Tam ekranda tüm monitörleri duraklat",
+        "sec_audio": "Ses",
+        "mute": "Sessiz (Ses motorunu tamamen kapatır)",
+        "volume": "Ses Seviyesi",
+        "sec_system": "Sistem",
+        "autostart": "Bilgisayar açılışında RMP'yi başlat",
+        "lang_label": "Dil",
+        "btn_start": "Başlat",
+        "btn_stop": "Durdur",
+        "btn_apply": "Canlı Uygula",
+        "btn_pause": "Duraklat",
+        "btn_resume": "Devam Et",
+        "btn_check": "Sistem Kontrolü",
+        "mon_assign": "Video Ata",
+        "mon_clear": "Varsayılanı Kullan",
+        "mon_empty": "X11 monitör algılanamadı (Wayland veya başsız oturum).",
+        "mon_primary": "Ana",
+        "tray_show": "RMP Ayarlarını Aç",
+        "tray_toggle": "Duraklat / Devam",
+        "tray_quit": "Motoru Durdur ve Çık",
+    },
+}
+
+CSS = b"""
+window {
+    background-color: #11161d;
+    color: #e6edf3;
+}
+headerbar {
+    background: #161d27;
+    border-bottom: 1px solid #263140;
+}
+notebook header {
+    background-color: #141a23;
+    border-bottom: 1px solid #263140;
+}
+notebook tab {
+    padding: 8px 16px;
+    color: #9bb0c7;
+}
+notebook tab:checked {
+    color: #3fe0b5;
+    border-bottom: 2px solid #3fe0b5;
+}
+.rmp-card {
+    background-color: #18212d;
+    border: 1px solid #263244;
+    border-radius: 10px;
+    padding: 14px;
+}
+.rmp-title {
+    font-weight: 700;
+    font-size: 13px;
+    color: #dce7f5;
+}
+.rmp-muted {
+    color: #8b9eb3;
+    font-size: 12px;
+}
+.rmp-drop {
+    background-color: #121a24;
+    border: 1px dashed #3fe0b5;
+    border-radius: 8px;
+    padding: 16px;
+}
+.rmp-badge-on {
+    background-color: #123c31;
+    color: #3fe0b5;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-weight: 600;
+    font-size: 11px;
+}
+.rmp-badge-pause {
+    background-color: #3e3113;
+    color: #f4c152;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-weight: 600;
+    font-size: 11px;
+}
+.rmp-badge-off {
+    background-color: #361d24;
+    color: #f0808c;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-weight: 600;
+    font-size: 11px;
+}
+button.rmp-primary {
+    background: #22b890;
+    color: #08120f;
+    font-weight: 700;
+    border-radius: 8px;
+    border: none;
+    padding: 6px 14px;
+}
+button.rmp-primary:hover {
+    background: #3fe0b5;
+}
+button.rmp-danger {
+    background: #3a1f28;
+    color: #f58e98;
+    border: 1px solid #59303e;
+    border-radius: 8px;
+    padding: 6px 14px;
+}
+"""
+
+
+def find_rmp_bin():
+    appdir = os.environ.get("APPDIR", "")
+    if appdir:
+        cand = os.path.join(appdir, "usr", "bin", "rmp")
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (
+        os.path.join(here, "rmp"),
+        os.path.join(here, "..", "rmp"),
+    ):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return os.path.abspath(cand)
+    return shutil.which("rmp") or "rmp"
+
+
+def config_path():
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = xdg if xdg else os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "rmp", "config.ini")
+
+
+def detect_lang(cfg_lang):
+    if cfg_lang in ("tr", "en"):
+        return cfg_lang
+    env_lang = os.environ.get("LANG", "") or os.environ.get("LC_ALL", "")
+    return "tr" if env_lang.lower().startswith("tr") else "en"
+
+
+class RmpGui(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="RMP Live Wallpaper")
+        self.rmp_bin = find_rmp_bin()
+        self.cfg = self._load_cfg()
+        self.lang = detect_lang(self.cfg["general"].get("language", "auto"))
+        self.t = STRINGS[self.lang]
+
+        self.set_default_size(680, 560)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        # Headerbar
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title(self.t["title"])
+        hb.set_subtitle(f"v{VERSION}  •  {self.t['subtitle']}")
+        self.status_badge = Gtk.Label(label=self.t["status_stopped"])
+        self.status_badge.get_style_context().add_class("rmp-badge-off")
+        hb.pack_end(self.status_badge)
+        self.set_titlebar(hb)
+
+        # Main layout
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+        root.set_margin_start(14)
+        root.set_margin_end(14)
+        self.add(root)
+
+        notebook = Gtk.Notebook()
+        root.pack_start(notebook, True, True, 0)
+
+        notebook.append_page(self._build_wallpaper_tab(), Gtk.Label(label=self.t["tab_wallpaper"]))
+        notebook.append_page(self._build_performance_tab(), Gtk.Label(label=self.t["tab_performance"]))
+        notebook.append_page(self._build_monitors_tab(), Gtk.Label(label=self.t["tab_monitors"]))
+
+        # Footer controls
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        root.pack_start(footer, False, False, 0)
+
+        self.btn_start = Gtk.Button(label=self.t["btn_start"])
+        self.btn_start.get_style_context().add_class("rmp-primary")
+        self.btn_start.connect("clicked", self._on_start)
+
+        self.btn_apply = Gtk.Button(label=self.t["btn_apply"])
+        self.btn_apply.connect("clicked", self._on_apply)
+
+        self.btn_pause = Gtk.Button(label=self.t["btn_pause"])
+        self.btn_pause.connect("clicked", self._on_toggle)
+
+        self.btn_stop = Gtk.Button(label=self.t["btn_stop"])
+        self.btn_stop.get_style_context().add_class("rmp-danger")
+        self.btn_stop.connect("clicked", self._on_stop)
+
+        btn_check = Gtk.Button(label=self.t["btn_check"])
+        btn_check.connect("clicked", self._on_check)
+
+        footer.pack_start(self.btn_start, False, False, 0)
+        footer.pack_start(self.btn_apply, False, False, 0)
+        footer.pack_start(self.btn_pause, False, False, 0)
+        footer.pack_start(self.btn_stop, False, False, 0)
+        footer.pack_end(btn_check, False, False, 0)
+
+        self._setup_tray()
+        self._refresh_status()
+        GLib.timeout_add_seconds(2, self._refresh_status)
+
+    def _load_cfg(self):
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.optionxform = str
+        cp["general"] = {
+            "video": "",
+            "mode": "per-monitor",
+            "scale": "fill",
+            "preset": "balanced",
+            "layer": "auto",
+            "hwdec": "auto-safe",
+            "vo": "auto",
+            "fps_limit": "0",
+            "mute": "true",
+            "volume": "100",
+            "pause_fullscreen": "true",
+            "pause_maximized": "false",
+            "pause_battery": "false",
+            "pause_all_on_fullscreen": "false",
+            "language": "auto",
+            "autostart": "false",
+            "log_level": "info",
+        }
+        cp["monitors"] = {}
+        p = config_path()
+        if os.path.isfile(p):
+            try:
+                cp.read(p)
+            except Exception:
+                pass
+        return cp
+
+    def _save_cfg(self):
+        g = self.cfg["general"]
+        g["video"] = self.video_path
+        g["mode"] = self.combo_mode.get_active_id() or "per-monitor"
+        g["scale"] = self.combo_scale.get_active_id() or "fill"
+        g["layer"] = self.combo_layer.get_active_id() or "auto"
+        g["preset"] = self.combo_preset.get_active_id() or "balanced"
+        g["hwdec"] = self.combo_hwdec.get_active_id() or "auto-safe"
+        g["vo"] = self.combo_vo.get_active_id() or "auto"
+        g["fps_limit"] = str(int(self.spin_fps.get_value()))
+        g["mute"] = "true" if self.chk_mute.get_active() else "false"
+        g["volume"] = str(int(self.scale_vol.get_value()))
+        g["pause_fullscreen"] = "true" if self.chk_fs.get_active() else "false"
+        g["pause_maximized"] = "true" if self.chk_max.get_active() else "false"
+        g["pause_battery"] = "true" if self.chk_batt.get_active() else "false"
+        g["pause_all_on_fullscreen"] = "true" if self.chk_all.get_active() else "false"
+        g["autostart"] = "true" if self.chk_auto.get_active() else "false"
+        g["language"] = self.combo_lang.get_active_id() or "auto"
+
+        p = config_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as fp:
+            self.cfg.write(fp, space_around_delimiters=False)
+
+    def _card(self, title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("rmp-card")
+        lbl = Gtk.Label(label=title, xalign=0)
+        lbl.get_style_context().add_class("rmp-title")
+        box.pack_start(lbl, False, False, 0)
+        return box
+
+    def _combo(self, items, active_id):
+        cb = Gtk.ComboBoxText()
+        for key, label in items:
+            cb.append(key, label)
+        if not cb.set_active_id(active_id):
+            cb.set_active(0)
+        return cb
+
+    def _row(self, label_text, widget):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        lbl = Gtk.Label(label=label_text, xalign=0)
+        lbl.set_hexpand(True)
+        row.pack_start(lbl, True, True, 0)
+        widget.set_size_request(250, -1)
+        row.pack_end(widget, False, False, 0)
+        return row
+
+    def _build_wallpaper_tab(self):
+        g = self.cfg["general"]
+        self.video_path = g.get("video", "")
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        page.set_margin_top(12)
+
+        # Source card with drag-and-drop
+        c_src = self._card(self.t["sec_source"])
+        drop = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        drop.get_style_context().add_class("rmp-drop")
+        drop.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        drop.drag_dest_add_uri_targets()
+        drop.connect("drag-data-received", self._on_drop)
+
+        self.lbl_video = Gtk.Label(
+            label=os.path.basename(self.video_path) if self.video_path else self.t["no_file"],
+            xalign=0.5,
+        )
+        self.lbl_video.set_ellipsize(3)
+        lbl_hint = Gtk.Label(label=self.t["drop_hint"], xalign=0.5)
+        lbl_hint.get_style_context().add_class("rmp-muted")
+
+        btn_pick = Gtk.Button(label=self.t["choose_file"])
+        btn_pick.set_halign(Gtk.Align.CENTER)
+        btn_pick.connect("clicked", self._on_pick_file)
+
+        drop.pack_start(self.lbl_video, False, False, 0)
+        drop.pack_start(lbl_hint, False, False, 0)
+        drop.pack_start(btn_pick, False, False, 0)
+        c_src.pack_start(drop, False, False, 0)
+        page.pack_start(c_src, False, False, 0)
+
+        # Display card
+        c_disp = self._card(self.t["sec_display"])
+        self.combo_mode = self._combo([
+            ("per-monitor", self.t["mode_per"]),
+            ("clone", self.t["mode_clone"]),
+            ("span", self.t["mode_span"]),
+        ], g.get("mode", "per-monitor"))
+        self.combo_scale = self._combo([
+            ("fill", self.t["scale_fill"]),
+            ("fit", self.t["scale_fit"]),
+            ("stretch", self.t["scale_stretch"]),
+            ("center", self.t["scale_center"]),
+        ], g.get("scale", "fill"))
+        self.combo_layer = self._combo([
+            ("auto", self.t["layer_auto"]),
+            ("above-desktop", self.t["layer_above"]),
+            ("desktop", self.t["layer_desktop"]),
+            ("below", self.t["layer_below"]),
+            ("root", self.t["layer_root"]),
+        ], g.get("layer", "auto"))
+
+        c_disp.pack_start(self._row(self.t["mode_label"], self.combo_mode), False, False, 0)
+        c_disp.pack_start(self._row(self.t["scale_label"], self.combo_scale), False, False, 0)
+        c_disp.pack_start(self._row(self.t["layer_label"], self.combo_layer), False, False, 0)
+        page.pack_start(c_disp, False, False, 0)
+
+        # Audio card
+        c_aud = self._card(self.t["sec_audio"])
+        self.chk_mute = Gtk.CheckButton(label=self.t["mute"])
+        self.chk_mute.set_active(g.get("mute", "true").lower() == "true")
+        self.scale_vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        try:
+            self.scale_vol.set_value(int(g.get("volume", "100")))
+        except ValueError:
+            self.scale_vol.set_value(100)
+        self.scale_vol.set_value_pos(Gtk.PositionType.RIGHT)
+        c_aud.pack_start(self.chk_mute, False, False, 0)
+        c_aud.pack_start(self._row(self.t["volume"], self.scale_vol), False, False, 0)
+        page.pack_start(c_aud, False, False, 0)
+
+        return page
+
+    def _build_performance_tab(self):
+        g = self.cfg["general"]
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        page.set_margin_top(12)
+
+        c_perf = self._card(self.t["sec_perf"])
+        self.combo_preset = self._combo([
+            ("lossless", self.t["preset_lossless"]),
+            ("balanced", self.t["preset_balanced"]),
+            ("eco", self.t["preset_eco"]),
+        ], g.get("preset", "balanced"))
+        self.combo_hwdec = self._combo([
+            ("auto-safe", "auto-safe (Zero-Copy GPU)"),
+            ("auto", "auto"),
+            ("vaapi", "VA-API (Intel / AMD)"),
+            ("nvdec", "NVDEC (NVIDIA)"),
+            ("vdpau", "VDPAU"),
+            ("vulkan", "Vulkan"),
+            ("no", "Software (CPU)"),
+        ], g.get("hwdec", "auto-safe"))
+        self.combo_vo = self._combo([
+            ("auto", "auto"),
+            ("gpu", "gpu (EGL / GLX / Vulkan)"),
+            ("gpu-next", "gpu-next (libplacebo)"),
+            ("x11", "x11"),
+        ], g.get("vo", "auto"))
+
+        adj = Gtk.Adjustment(value=int(g.get("fps_limit", "0") or "0"), lower=0, upper=240, step_increment=5, page_increment=15)
+        self.spin_fps = Gtk.SpinButton(adjustment=adj)
+
+        c_perf.pack_start(self._row(self.t["preset_label"], self.combo_preset), False, False, 0)
+        c_perf.pack_start(self._row(self.t["hwdec_label"], self.combo_hwdec), False, False, 0)
+        c_perf.pack_start(self._row(self.t["vo_label"], self.combo_vo), False, False, 0)
+        c_perf.pack_start(self._row(self.t["fps_label"], self.spin_fps), False, False, 0)
+        page.pack_start(c_perf, False, False, 0)
+
+        c_smart = self._card(self.t["sec_smart"])
+        self.chk_fs = Gtk.CheckButton(label=self.t["pause_fs"])
+        self.chk_fs.set_active(g.get("pause_fullscreen", "true").lower() == "true")
+        self.chk_max = Gtk.CheckButton(label=self.t["pause_max"])
+        self.chk_max.set_active(g.get("pause_maximized", "false").lower() == "true")
+        self.chk_batt = Gtk.CheckButton(label=self.t["pause_batt"])
+        self.chk_batt.set_active(g.get("pause_battery", "false").lower() == "true")
+        self.chk_all = Gtk.CheckButton(label=self.t["pause_all"])
+        self.chk_all.set_active(g.get("pause_all_on_fullscreen", "false").lower() == "true")
+        c_smart.pack_start(self.chk_fs, False, False, 0)
+        c_smart.pack_start(self.chk_max, False, False, 0)
+        c_smart.pack_start(self.chk_batt, False, False, 0)
+        c_smart.pack_start(self.chk_all, False, False, 0)
+        page.pack_start(c_smart, False, False, 0)
+
+        c_sys = self._card(self.t["sec_system"])
+        self.chk_auto = Gtk.CheckButton(label=self.t["autostart"])
+        self.chk_auto.set_active(g.get("autostart", "false").lower() == "true")
+        self.chk_auto.connect("toggled", self._on_autostart_toggle)
+        self.combo_lang = self._combo([
+            ("auto", "Auto"),
+            ("en", "English"),
+            ("tr", "Türkçe"),
+        ], g.get("language", "auto"))
+        c_sys.pack_start(self.chk_auto, False, False, 0)
+        c_sys.pack_start(self._row(self.t["lang_label"], self.combo_lang), False, False, 0)
+        page.pack_start(c_sys, False, False, 0)
+
+        return page
+
+    def _build_monitors_tab(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        page.set_margin_top(12)
+
+        monitors = self._query_monitors()
+        if not monitors:
+            lbl = Gtk.Label(label=self.t["mon_empty"], xalign=0.5)
+            lbl.get_style_context().add_class("rmp-muted")
+            page.pack_start(lbl, True, True, 0)
+            return page
+
+        for mon in monitors:
+            name = mon["name"]
+            badge = f" [{self.t['mon_primary']}]" if mon["primary"] else ""
+            card = self._card(f"{name}  —  {mon['detail']}{badge}")
+            assigned = self.cfg["monitors"].get(name, "")
+            lbl_cur = Gtk.Label(
+                label=os.path.basename(assigned) if assigned else f"({self.t['mon_clear']})",
+                xalign=0,
+            )
+            lbl_cur.get_style_context().add_class("rmp-muted")
+
+            btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            b_set = Gtk.Button(label=self.t["mon_assign"])
+            b_set.connect("clicked", self._on_assign_monitor, name, lbl_cur)
+            b_clr = Gtk.Button(label=self.t["mon_clear"])
+            b_clr.connect("clicked", self._on_clear_monitor, name, lbl_cur)
+            btns.pack_start(b_set, False, False, 0)
+            btns.pack_start(b_clr, False, False, 0)
+
+            card.pack_start(lbl_cur, False, False, 0)
+            card.pack_start(btns, False, False, 0)
+            page.pack_start(card, False, False, 0)
+
+        return page
+
+    def _query_monitors(self):
+        res = []
+        try:
+            out = subprocess.check_output([self.rmp_bin, "monitors"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+            for line in out.splitlines():
+                line = line.strip()
+                if ":" in line and ("Hz" in line or "x" in line) and not line.startswith(("Desktop", "Connected", "Virtual")):
+                    name, rest = line.split(":", 1)
+                    primary = "[primary]" in rest
+                    detail = rest.replace("[primary]", "").strip()
+                    res.append({"name": name.strip(), "detail": detail, "primary": primary})
+        except Exception:
+            pass
+        return res
+
+    def _choose_video_dialog(self):
+        dlg = Gtk.FileChooserDialog(
+            title=self.t["choose_file"], parent=self, action=Gtk.FileChooserAction.OPEN
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("Videos & Images (4K/8K)")
+        for ext in VIDEO_EXTS:
+            flt.add_pattern(f"*{ext}")
+            flt.add_pattern(f"*{ext.upper()}")
+        dlg.add_filter(flt)
+        flt_all = Gtk.FileFilter()
+        flt_all.set_name("All Files")
+        flt_all.add_pattern("*")
+        dlg.add_filter(flt_all)
+
+        path = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+        dlg.destroy()
+        return path
+
+    def _on_pick_file(self, _btn):
+        p = self._choose_video_dialog()
+        if p:
+            self.video_path = p
+            self.lbl_video.set_text(os.path.basename(p))
+            self.lbl_video.set_tooltip_text(p)
+
+    def _on_drop(self, _widget, _ctx, _x, _y, data, _info, _time):
+        uris = data.get_uris()
+        if uris:
+            path, _ = GLib.filename_from_uri(uris[0])
+            if path and os.path.isfile(path):
+                self.video_path = path
+                self.lbl_video.set_text(os.path.basename(path))
+                self.lbl_video.set_tooltip_text(path)
+
+    def _on_assign_monitor(self, _btn, mon_name, lbl_cur):
+        p = self._choose_video_dialog()
+        if p:
+            self.cfg["monitors"][mon_name] = p
+            lbl_cur.set_text(os.path.basename(p))
+            self._save_cfg()
+            self._run_rmp(["set-mon", mon_name, p])
+
+    def _on_clear_monitor(self, _btn, mon_name, lbl_cur):
+        if mon_name in self.cfg["monitors"]:
+            del self.cfg["monitors"][mon_name]
+        lbl_cur.set_text(f"({self.t['mon_clear']})")
+        self._save_cfg()
+        self._run_rmp(["reload"])
+
+    def _on_autostart_toggle(self, chk):
+        self._run_rmp(["autostart", "on" if chk.get_active() else "off"])
+
+    def _run_rmp(self, args):
+        try:
+            subprocess.Popen([self.rmp_bin] + args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
+    def _on_start(self, _btn):
+        self._save_cfg()
+        cmd = [self.rmp_bin, "start"]
+        if self.video_path:
+            cmd.append(self.video_path)
+        self._run_rmp(cmd[1:])
+        GLib.timeout_add(600, self._refresh_status)
+
+    def _on_apply(self, _btn):
+        self._save_cfg()
+        try:
+            rc = subprocess.call([self.rmp_bin, "reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+            if rc != 0:
+                self._on_start(None)
+        except Exception:
+            self._on_start(None)
+        GLib.timeout_add(400, self._refresh_status)
+
+    def _on_toggle(self, _btn):
+        self._run_rmp(["toggle"])
+        GLib.timeout_add(300, self._refresh_status)
+
+    def _on_stop(self, _btn):
+        self._run_rmp(["stop"])
+        GLib.timeout_add(400, self._refresh_status)
+
+    def _on_check(self, _btn):
+        try:
+            out = subprocess.check_output([self.rmp_bin, "check"], text=True, stderr=subprocess.STDOUT, timeout=5)
+        except subprocess.CalledProcessError as e:
+            out = e.output
+        except Exception as e:
+            out = str(e)
+        dlg = Gtk.MessageDialog(
+            transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK, text=self.t["btn_check"],
+        )
+        dlg.format_secondary_text(out.strip())
+        dlg.run()
+        dlg.destroy()
+
+    def _refresh_status(self):
+        ctx = self.status_badge.get_style_context()
+        for cls in ("rmp-badge-on", "rmp-badge-pause", "rmp-badge-off"):
+            ctx.remove_class(cls)
+        try:
+            out = subprocess.check_output([self.rmp_bin, "status"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+            if "state=paused" in out:
+                self.status_badge.set_text(self.t["status_paused"])
+                ctx.add_class("rmp-badge-pause")
+                self.btn_pause.set_label(self.t["btn_resume"])
+            else:
+                self.status_badge.set_text(self.t["status_running"])
+                ctx.add_class("rmp-badge-on")
+                self.btn_pause.set_label(self.t["btn_pause"])
+        except Exception:
+            self.status_badge.set_text(self.t["status_stopped"])
+            ctx.add_class("rmp-badge-off")
+            self.btn_pause.set_label(self.t["btn_pause"])
+        return True
+
+    def _setup_tray(self):
+        # X11 lightweight status icon (gracefully skipped on Wayland)
+        try:
+            if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+                return
+            icon = Gtk.StatusIcon()
+            icon.set_from_icon_name("preferences-desktop-wallpaper")
+            icon.set_tooltip_text(f"RMP Live Wallpaper v{VERSION}")
+            icon.connect("activate", lambda _i: self.present())
+            icon.connect("popup-menu", self._on_tray_popup)
+            self._tray = icon
+        except Exception:
+            self._tray = None
+
+    def _on_tray_popup(self, _icon, button, activate_time):
+        menu = Gtk.Menu()
+        mi_show = Gtk.MenuItem(label=self.t["tray_show"])
+        mi_show.connect("activate", lambda _m: self.present())
+        mi_tog = Gtk.MenuItem(label=self.t["tray_toggle"])
+        mi_tog.connect("activate", self._on_toggle)
+        mi_quit = Gtk.MenuItem(label=self.t["tray_quit"])
+        mi_quit.connect("activate", lambda _m: (self._run_rmp(["stop"]), Gtk.main_quit()))
+        menu.append(mi_show)
+        menu.append(mi_tog)
+        menu.append(Gtk.SeparatorMenuItem())
+        menu.append(mi_quit)
+        menu.show_all()
+        menu.popup(None, None, None, None, button, activate_time)
+
+
+def main():
+    win = RmpGui()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RMP Live Wallpaper
+GenericName=Live Wallpaper Engine
+Comment=Ultra-lightweight 4K/8K hardware-accelerated live wallpaper for Linux
+Exec=rmp gui
+Icon=rmp
+Terminal=false
+Categories=Utility;Graphics;DesktopSettings;
+Keywords=wallpaper;live;video;4k;8k;mint;cinnamon;
+StartupNotify=true

@@ -1,0 +1,7 @@
+*.o
+/rmp
+/AppDir
+/*.AppImage
+/.cache-appimage
+__pycache__/
+*.pyc
